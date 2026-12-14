@@ -39,9 +39,11 @@ input{accent-color:var(--accent);flex:none;margin:0}
 #selected:not(:empty){margin-top:.65rem}
 @media(max-width:540px){.cards{gap:.35rem}.motif,.selected{padding:.45rem;font-size:.8rem}.choice{flex-wrap:wrap}.position{font-size:.67rem}}
 
-.drag-handle{align-self:start;touch-action:none;cursor:grab;font-size:.82rem}
-.drag-handle:active{cursor:grabbing}
-.selected.is-dragging{opacity:.55}
+#compare{scroll-margin-top:1rem}
+#comparison-title:focus{outline:none}
+#selected:has(.selected:nth-child(2)) .selected{touch-action:pan-y;cursor:grab;user-select:none}
+.selected img{pointer-events:none}
+#selected .selected.is-dragging{position:relative;z-index:2;cursor:grabbing;opacity:.87;transform:translateX(var(--drag-offset));box-shadow:0 .3rem 1rem #261f1a29}
 .selected.is-drop-target{outline:2px solid var(--accent);outline-offset:-2px}
 .move-buttons{display:flex;gap:.3rem;flex-wrap:wrap;margin-top:auto}
 .move-buttons button{line-height:1.1}
@@ -62,11 +64,12 @@ input{accent-color:var(--accent);flex:none;margin:0}
  <p><a href="https://github.com/kwtamayo/tattoo-ideas/blob/main/index.html">Original source on GitHub</a> · <a href="https://docs.google.com/document/d/1vEIZ1K7QTXp3PXvtzeDAPIB7UKIgsIz5vsor3cq1l4w/edit">Original reference document</a></p>
 </header>
 <section class="comparison" id="compare" aria-labelledby="comparison-title">
- <h2 id="comparison-title">Compare your selection</h2>
+ <h2 id="comparison-title" tabindex="-1">Compare your selection</h2>
  <div class="controls">
   <p id="status" role="status">0 of 3 selected</p>
   <button type="button" id="clear" disabled>Clear selection</button>
  </div>
+ <p id="reorder-help" hidden>Drag tiles left or right to reorder them.</p>
  <div id="selected" class="cards"></div>
  <p id="reorder-status" role="status"></p>
  <div class="preview-controls">
@@ -312,11 +315,12 @@ input{accent-color:var(--accent);flex:none;margin:0}
 </main>
 <footer class="selection">
  <span id="summary">0 of 3 selected</span>
- <a class="jump" href="#compare">See comparison</a>
 </footer>
 <script>
 const boxes = [...document.querySelectorAll('.motif input')];
 const comparison = document.querySelector('#selected');
+const comparisonHeading = document.querySelector('#comparison-title');
+const reorderHelp = document.querySelector('#reorder-help');
 const clear = document.querySelector('#clear');
 const status = document.querySelector('#status');
 const summary = document.querySelector('#summary');
@@ -358,43 +362,63 @@ function move(from, to) {
   chosen.splice(to, 0, box);
   invalidatePreview();
   render();
-  comparison.children[to].querySelector('.drag-handle').focus();
+  comparison.children[to].focus({ preventScroll: true });
   reorderStatus.textContent = nameFor(box) + ' moved to position ' + (to + 1) + '.';
 }
 
-function attachDrag(handle, item, index) {
+function attachDrag(item, index) {
   let drag;
   const cards = () => [...comparison.children];
-  const targetAt = x => {
-    const index = cards().findIndex(card => x < card.getBoundingClientRect().right);
-    return index === -1 ? chosen.length - 1 : index;
-  };
-  handle.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || chosen.length < 2) return;
-    drag = { id: event.pointerId, start: event.clientX, active: false };
-    handle.setPointerCapture(event.pointerId);
+
+  item.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || chosen.length < 2 || event.target.closest('button')) return;
+    drag = {
+      id: event.pointerId,
+      start: event.clientX,
+      bounds: cards().map(card => card.getBoundingClientRect()),
+      target: index,
+      active: false
+    };
+    item.setPointerCapture(event.pointerId);
   });
-  handle.addEventListener('pointermove', event => {
+
+  item.addEventListener('pointermove', event => {
     if (drag?.id !== event.pointerId) return;
-    drag.active ||= Math.abs(event.clientX - drag.start) > 6;
+    const offset = event.clientX - drag.start;
+    drag.active ||= Math.abs(offset) > 6;
     if (!drag.active) return;
+
+    const own = drag.bounds[index];
+    const first = drag.bounds[0];
+    const last = drag.bounds.at(-1);
+    const distance = Math.max(first.left - own.left, Math.min(last.right - own.right, offset));
+    const center = own.left + own.width / 2 + distance;
+    drag.target = drag.bounds.reduce((nearest, rect, i) => {
+      const best = drag.bounds[nearest];
+      return Math.abs(center - (rect.left + rect.width / 2)) <
+        Math.abs(center - (best.left + best.width / 2)) ? i : nearest;
+    }, index);
+
     item.classList.add('is-dragging');
-    const target = targetAt(event.clientX);
-    cards().forEach((card, i) => card.classList.toggle('is-drop-target', i === target));
+    item.style.setProperty('--drag-offset', distance + 'px');
+    cards().forEach((card, i) => card.classList.toggle('is-drop-target', i === drag.target && i !== index));
   });
+
   function finish(event, commit) {
     if (drag?.id !== event.pointerId) return;
-    const active = drag.active;
+    const { active, target } = drag;
     drag = undefined;
     item.classList.remove('is-dragging');
+    item.style.removeProperty('--drag-offset');
     cards().forEach(card => card.classList.remove('is-drop-target'));
-    if (commit && active) move(index, targetAt(event.clientX));
+    if (commit && active) move(index, target);
   }
-  handle.addEventListener('pointerup', event => finish(event, true));
-  handle.addEventListener('pointercancel', event => finish(event, false));
-  handle.addEventListener('lostpointercapture', event => finish(event, false));
-  handle.addEventListener('keydown', event => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+
+  item.addEventListener('pointerup', event => finish(event, true));
+  item.addEventListener('pointercancel', event => finish(event, false));
+  item.addEventListener('lostpointercapture', event => finish(event, false));
+  item.addEventListener('keydown', event => {
+    if (event.target !== item || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
     event.preventDefault();
     move(index, index + (event.key === 'ArrowLeft' ? -1 : 1));
   });
@@ -414,13 +438,11 @@ function render() {
     const source = document.createElement('span');
     source.className = 'position';
     source.textContent = box.getAttribute('aria-label').split(', ').slice(0, 2).join(' · ');
-    const handle = document.createElement('button');
-    handle.type = 'button';
-    handle.className = 'drag-handle';
-    handle.textContent = '↔ Drag';
-    handle.setAttribute('aria-label', 'Reorder ' + nameFor(box) + ' with left or right arrow keys');
-    handle.disabled = chosen.length < 2;
-    attachDrag(handle, item, index);
+    item.tabIndex = 0;
+    item.setAttribute('role', 'group');
+    item.setAttribute('aria-label', 'Position ' + (index + 1) + ', ' + nameFor(box));
+    item.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight');
+    attachDrag(item, index);
     const moves = document.createElement('div');
     moves.className = 'move-buttons';
     for (const [direction, offset, arrow] of [['left', -1, '←'], ['right', 1, '→']]) {
@@ -432,12 +454,13 @@ function render() {
       button.addEventListener('click', () => move(index, index + offset));
       moves.append(button);
     }
-    item.append(handle, motif.querySelector('img').cloneNode(), title, source, moves);
+    item.append(motif.querySelector('img').cloneNode(), title, source, moves);
     comparison.append(item);
   });
   const count = chosen.length + ' of 3 selected';
   status.textContent = count;
   summary.textContent = count;
+  reorderHelp.hidden = chosen.length < 2;
   clear.disabled = chosen.length === 0;
   confirm.disabled = chosen.length !== 3;
 }
@@ -499,9 +522,14 @@ for (const box of boxes) {
   box.addEventListener('change', () => {
     if (box.checked) chosen.push(box);
     else chosen.splice(chosen.indexOf(box), 1);
+    const selectionComplete = box.checked && chosen.length === 3;
     invalidatePreview();
     reorderStatus.textContent = '';
     render();
+    if (selectionComplete) {
+      comparisonHeading.focus({ preventScroll: true });
+      comparisonHeading.closest('section').scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
   });
 }
 
