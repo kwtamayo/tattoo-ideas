@@ -76,7 +76,7 @@ button.clear:disabled,#create-image:disabled{opacity:.55;cursor:default}
 </style>
 </head>
 <body>
-<header><a id="back" href="tattoo-symbols-B-E.html">← Three-symbol picker</a>
+<header><a id="back" href="three-symbol-picker.html">← Three-symbol picker</a>
   <h1>Five Wisdom Buddhas</h1>
   <p style="max-width:72ch">In Vajrayana Buddhism, each of the Five Wisdom Buddhas represents a different aspect of enlightened wisdom. A traditional mandala places one Buddha at the center and the other four in the cardinal directions.</p>
   <p style="max-width:72ch">For my right forearm, I want to borrow that arrangement and give each wisdom its own geometric symbol.</p>
@@ -1415,7 +1415,7 @@ clear.addEventListener('click',()=>{
 const editing=query.get('edit');
 const fromPicker=query.has('build')||!!editing;
 const field=document.querySelector('#design-name'), saveDesign=document.querySelector('#save-design');
-const three='tattoo-symbols-B-E.html';
+const three='three-symbol-picker.html';
 const back=document.querySelector('#back');
 back.href=three+(fromPicker?'?return=1':'');
 if(fromPicker){
