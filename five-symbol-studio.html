@@ -67,10 +67,16 @@ button.clear:disabled,#create-image:disabled{opacity:.55;cursor:default}
 .symbol:hover{border-color:var(--accent)}
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}.lineup{top:0}.composition{width:min(100%,270px)}.slot-name{display:none}}
 @media(max-height:690px){.lineup{position:relative}}
+#back{color:var(--accent);font-weight:600}.building p{display:none}.building h1{font-size:clamp(1.6rem,4vw,2.6rem);margin:.4em 0}.building{padding-block:1rem}
+#save-panel:not([hidden]){display:flex;gap:.7rem;align-items:end;flex-wrap:wrap}
+#save-panel label{flex:1;min-width:12rem}#design-name{display:block;width:100%;padding:.6rem;font:inherit}
+#save-design{padding:.7rem;background:var(--accent);color:white;border-radius:.4rem}
+#mockup-dialog #mockup-image{width:min(100%,46vh);margin:auto}#mockup-image:not([hidden]){display:block}#mockup-dialog{width:min(38rem,calc(100% - 1.3rem))}#mockup-dialog #save-note{margin:.65rem 0}.mockup-actions{margin-top:.5rem}
+#save-note{font-size:.85rem}
 </style>
 </head>
 <body>
-<header>
+<header><a id="back" href="tattoo-symbols-B-E.html">← Three-symbol picker</a>
   <h1>Five Wisdom Buddhas</h1>
   <p style="max-width:72ch">In Vajrayana Buddhism, each of the Five Wisdom Buddhas represents a different aspect of enlightened wisdom. A traditional mandala places one Buddha at the center and the other four in the cardinal directions.</p>
   <p style="max-width:72ch">For my right forearm, I want to borrow that arrangement and give each wisdom its own geometric symbol.</p>
@@ -82,7 +88,7 @@ button.clear:disabled,#create-image:disabled{opacity:.55;cursor:default}
       <h2 id="lineup-heading">Your five-symbol layout</h2>
       <div class="lineup-actions">
         <button type="button" id="clear" class="clear">Clear position</button>
-        <button type="button" id="create-image">Create image</button>
+        <button type="button" id="create-image">Preview &amp; save</button>
       </div>
     </div>
     <div class="composition" id="positions" role="group" aria-label="Five positions in a cross">
@@ -108,11 +114,32 @@ button.clear:disabled,#create-image:disabled{opacity:.55;cursor:default}
   <p id="mockup-status" role="status"></p>
   <img id="mockup-image" alt="" hidden>
   <p id="mockup-caption" hidden>Position 3 is the center. The other four symbols sit above, left, right, and below it.</p>
-  <div class="mockup-actions">
+  <div id="save-panel" hidden><label>Design name<input id="design-name" autocomplete="off" maxlength="48" placeholder="Name your design" required></label><button id="save-design">Save to my symbols</button></div>
+<p id="save-note"></p><div class="mockup-actions">
     <a class="save-image" id="save-image" download="five-wisdom-buddhas.png" hidden>Save PNG</a>
   </div>
 </dialog>
 <script>
+const dbReady=new Promise((resolve,reject)=>{
+  const req=indexedDB.open('forearm-designs',1);
+  req.onupgradeneeded=()=>req.result.createObjectStore('designs',{keyPath:'id'});
+  req.onsuccess=()=>resolve(req.result);
+  req.onerror=()=>reject(req.error);
+});
+async function designs(action='getAll',value){
+ const db=await dbReady;
+ return new Promise((resolve,reject)=>{
+   const tx=db.transaction('designs',action.startsWith('get')?'readonly':'readwrite');
+   const store=tx.objectStore('designs');
+   const request=store[action](value);
+   tx.oncomplete=()=>resolve(request.result);
+   tx.onabort=()=>reject(tx.error);
+ });
+}
+const query=new URLSearchParams(location.search);
+const newId=()=>crypto.randomUUID();
+
+
 const originalStudies = (() => {
   const pi = Math.PI;
   const tau = 2*pi;
@@ -1107,7 +1134,7 @@ function renderPositions() {
 }
 
 function saveSlots() {
-  try { localStorage.setItem(storageKey,JSON.stringify(slots)); } catch {}
+  try { if(!fromPicker)localStorage.setItem(storageKey,JSON.stringify(slots)); } catch {}
   renderPositions();
 }
 
@@ -1332,6 +1359,8 @@ createImage.addEventListener('click', async () => {
   mockupCaption.hidden = true;
   saveImage.hidden = true;
   mockupStatus.textContent = 'Creating your image…';
+  document.querySelector('#save-panel').hidden=true;
+  document.querySelector('#save-note').textContent='';
   mockupDialog.showModal();
   createImage.disabled = true;
   try {
@@ -1361,6 +1390,8 @@ createImage.addEventListener('click', async () => {
     mockupImage.hidden = false;
     mockupCaption.hidden = false;
     saveImage.hidden = false;
+    document.querySelector('#save-panel').hidden=!slots.every(Boolean);
+    document.querySelector('#save-note').textContent=slots.every(Boolean)?'Saved designs stay in this browser. Saving opens My Designs in the three-symbol picker.':'Fill all five positions to save to My Designs.';
     mockupStatus.textContent = '';
   } catch {
     mockupStatus.textContent = 'The image could not be created. Close this preview and try again.';
@@ -1381,7 +1412,51 @@ clear.addEventListener('click',()=>{
   chooseSymbol(null);
   positionButtons[active].focus({preventScroll:true});
 });
-renderPositions();updateStatus();renderCatalog();
+const editing=query.get('edit');
+const fromPicker=query.has('build')||!!editing;
+const field=document.querySelector('#design-name'), saveDesign=document.querySelector('#save-design');
+const three='tattoo-symbols-B-E.html';
+const back=document.querySelector('#back');
+back.href=three+(fromPicker?'?return=1':'');
+if(fromPicker){
+ document.querySelector('header').classList.add('building');
+ document.querySelector('h1').textContent=editing?'Edit five-symbol design':'Create a five-symbol design';
+ document.querySelector('#create-image').textContent='Preview & save';
+}
+let readyToSave=!editing;
+async function initBuilder(){
+ if(query.has('build')){slots=Array(5).fill(null);active=0}
+ if(editing){
+  try{
+   const design=await designs('get',editing);
+   if(!design||!design.slots.every(id=>byId.has(id)))throw Error();
+   slots=design.slots.slice();active=2;
+   field.value=design.name;
+   saveDesign.textContent='Save changes';
+   readyToSave=true;
+  }catch{
+   status.textContent='Could not open this design. Return to My Designs and try again.';
+   createImage.disabled=true;return;
+  }
+ }
+ renderPositions();updateStatus();renderCatalog();
+}
+saveDesign.onclick=async()=>{
+ if(!readyToSave||!slots.every(Boolean)||generating||saveImage.hidden)return;
+ const name=field.value.trim();
+ if(!name){field.value='';field.reportValidity();return}
+ saveDesign.disabled=true;
+ try{
+  const id=editing||newId();
+  await designs('put',{id,name,slots:slots.slice(),src:mockupImage.src,updated:Date.now()});
+  location.replace(three+'?saved='+id+(fromPicker?'&return=1':''));
+ }catch{
+  mockupStatus.textContent='Could not save in this browser. Check available storage or save the PNG.';
+  saveDesign.disabled=false;
+ }
+};
+initBuilder();
+
 </script>
 </body>
 </html>
